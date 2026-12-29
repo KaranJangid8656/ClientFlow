@@ -1,48 +1,191 @@
 # ClientFlow
 
-ClientFlow is a multi-tenant client onboarding workspace. Teams manage clients, workflows, checklists, documents and tasks. Claude can operate the same records through a real authenticated MCP server. The application contains no LLM integration or model credentials.
+**Client onboarding, managed from your workspace or through Claude.**
+
+ClientFlow is a multi-tenant B2B workspace for accounting, consulting, legal and professional services teams. It centralizes client profiles, onboarding workflows, checklists, documents and tasks. Claude can operate the same records through an authenticated Model Context Protocol (MCP) endpoint.
+
+ClientFlow contains no LLM SDK, model or AI API integration. Claude handles reasoning in the user's own Claude client. ClientFlow validates requests, enforces organization access and persists the results.
+
+## Live demo
+
+| Resource | Link |
+| --- | --- |
+| ClientFlow workspace | [Open live app](https://clientflow-tdkr.onrender.com) |
+| MCP endpoint | [https://clientflow-tdkr.onrender.com/api/mcp](https://clientflow-tdkr.onrender.com/api/mcp) |
+| Source | [GitHub repository](https://github.com/KaranJangid8656/ClientFlow) |
+
+The login page offers **Sign in to demo**. This is a shared workspace with sample data. Please do not upload confidential information. The MCP URL requires a ClientFlow bearer token and will return HTTP 401 when opened without one.
+
+## Contents
+
+- [Product walkthrough](#product-walkthrough)
+- [Architecture](#architecture)
+- [Features](#features)
+- [MCP tools](#mcp-tools)
+- [Connect Claude](#connect-claude)
+- [Local development](#local-development)
+- [Deployment](#deployment)
+- [Testing](#testing)
+- [Security and limitations](#security-and-limitations)
+- [Project structure](#project-structure)
+
+## Product walkthrough
+
+1. Open the [live workspace](https://clientflow-tdkr.onrender.com/login) and select **Sign in to demo**.
+2. Explore Dashboard, Clients, Onboarding, Documents, Tasks and Activity.
+3. In **Settings**, create an MCP access token and copy it immediately.
+4. Add the public MCP endpoint to Claude as a custom connector using the token as a bearer credential.
+5. Ask Claude to create a client and workflow. Open the client in ClientFlow and edit a checklist item.
+6. Ask Claude to retrieve the onboarding status to confirm the change was saved.
+
+### Demo prompt
+
+> Using ClientFlow, create a client called ABC Technologies with email abc@example.com and business type Technology. Create a workflow called New Business Onboarding with a deadline of January 10, 2027. Add Company registration certificate, PAN card, GST registration certificate, Bank statements and Financial statements as checklist items.
+
+If ABC Technologies already exists in the shared demo, use a different company name to avoid duplicates.
 
 ## Architecture
 
-Next.js serves the responsive workspace and API routes. Prisma persists records in PostgreSQL. The official MCP TypeScript SDK handles initialization, discovery and stateless Streamable HTTP at `/api/mcp`. All tools call the same organization-scoped service functions used by the interface. Private documents are stored in S3 in production and downloaded through an authenticated route. Local development uses the ignored `.private` directory.
+### System overview
 
-## Local setup
+```mermaid
+flowchart LR
+    U[Workspace user] --> UI[Next.js workspace]
+    C[Claude client] -->|Streamable HTTP + bearer token| MCP[MCP endpoint]
+    UI -->|Session cookie| API[Next.js API routes]
+    MCP --> AUTH[Authentication and organization scope]
+    API --> AUTH
+    AUTH --> S[Shared domain services]
+    S --> P[Prisma ORM]
+    P --> DB[(PostgreSQL)]
+    S --> F[Private document storage]
+    F --> S3[(S3 in production)]
+    F --> L[(Local private files in development)]
+```
 
-Requirements are Node.js 22+, npm and PostgreSQL. Docker is optional.
+The web UI and MCP tools share server-side service functions. Organization identity comes from a verified session or bearer token. Record IDs supplied by clients are checked against that organization.
 
-1. Run `npm ci`.
-2. Copy `.env.example` to `.env` and set `DATABASE_URL`. For the included local database run `docker compose up -d`.
-3. Run `npm run db:generate` and `npm run db:migrate`.
-4. Run `npm run dev` and open http://localhost:3000.
-5. Register an organization. The registering user becomes its owner. Owners can add team members in Settings using an initial password. Share credentials through a secure channel.
+### Claude-to-dashboard flow
 
-The database migration is in `prisma/migrations`. Keep secrets in environment variables and never commit `.env`.
+```mermaid
+sequenceDiagram
+    actor User
+    participant Claude
+    participant MCP as ClientFlow MCP
+    participant DB as PostgreSQL
+    participant UI as ClientFlow UI
+    participant API as ClientFlow API
+    User->>Claude: Create client and onboarding checklist
+    Claude->>MCP: create_client
+    MCP->>MCP: Validate token, input and organization
+    MCP->>DB: Insert client and activity log
+    DB-->>MCP: Client ID
+    MCP-->>Claude: Created client
+    Claude->>MCP: create_onboarding with checklist items
+    MCP->>DB: Insert workflow and checklist
+    DB-->>MCP: Saved records
+    MCP-->>Claude: Workflow and checklist
+    Claude-->>User: Confirm creation
+    User->>UI: Open client and edit checklist
+    UI->>API: Update checklist item
+    API->>DB: Validate access and persist update
+    DB-->>API: Saved item
+    API-->>UI: Updated item
+    User->>Claude: Get onboarding status
+    Claude->>MCP: get_onboarding_status
+    MCP->>DB: Read latest records
+    MCP-->>Claude: Updated progress
+```
 
-For an optional, clearly labeled demo workspace, set `DEMO_EMAIL` and `DEMO_PASSWORD` in `.env` and run `npm run seed:demo`. The script creates a separate organization with sample records and refuses to overwrite an existing account. Use a unique password and remove the seed credentials from the environment after use.
+### Data relationships
 
-## Evaluator access
+```mermaid
+erDiagram
+    USER ||--o{ ORGANIZATION_MEMBER : belongs_to
+    ORGANIZATION ||--o{ ORGANIZATION_MEMBER : has
+    USER ||--o{ SESSION : owns
+    USER ||--o{ API_TOKEN : creates
+    ORGANIZATION ||--o{ API_TOKEN : scopes
+    ORGANIZATION ||--o{ CLIENT : owns
+    ORGANIZATION ||--o{ ACTIVITY_LOG : records
+    CLIENT ||--o{ ONBOARDING_WORKFLOW : has
+    ONBOARDING_WORKFLOW ||--o{ CHECKLIST_ITEM : contains
+    CLIENT ||--o{ DOCUMENT : owns
+    CHECKLIST_ITEM o|--o{ DOCUMENT : relates_to
+    CLIENT ||--o{ TASK : has
+    ORGANIZATION_MEMBER o|--o{ TASK : assigned_to
+```
 
-To show credentials on the login page, create a dedicated demo workspace with the seed script, then set `PUBLIC_DEMO_ENABLED=true`, `PUBLIC_DEMO_EMAIL` and `PUBLIC_DEMO_PASSWORD` to that demo account's credentials on the frontend server. The login page displays the credentials and a **Sign in to demo** button. These values are intentionally public to every visitor.
+### Technology stack
 
-Use a separate organization containing sample data only. Anyone with access to the login page can edit that workspace and create MCP tokens. Never configure a real customer account here. Disable the flag and rotate the demo password when the review ends. The default is disabled.
+| Layer | Technology |
+| --- | --- |
+| Interface | Next.js, React, TypeScript, Tailwind CSS, shadcn-style components, Lucide |
+| Forms | React Hook Form, Zod |
+| Backend | Next.js route handlers, Node.js, shared TypeScript services |
+| Persistence | PostgreSQL, Prisma migrations and PostgreSQL adapter |
+| MCP | Official MCP TypeScript SDK, stateless Streamable HTTP |
+| Authentication | bcrypt password hashes, HTTP-only sessions, hashed bearer tokens |
+| Files | Private S3-compatible storage in production, private local directory in development |
+| Hosting | Live single-service Render deployment, optional Vercel frontend |
+
+## Features
+
+| Module | Capabilities |
+| --- | --- |
+| Authentication | Register an organization, sign in and out, protected workspace |
+| Dashboard | Client and workflow metrics, pending documents, overdue tasks, recent activity |
+| Clients | Create, search, edit, delete and view profiles |
+| Onboarding | Manage workflows, deadlines, assignments, checklist statuses and progress |
+| Documents | Request, upload, associate with checklist items, download, review and delete |
+| Tasks | Create, assign, filter and update task status |
+| Activity | Chronological audit trail of important operations |
+| Settings | Manage team members and create or revoke MCP tokens |
+
+## MCP tools
+
+Endpoint: `POST /api/mcp` using Streamable HTTP. The SDK handles protocol initialization and tool discovery. Send the ClientFlow token in the `Authorization` header as `Bearer <token>`.
+
+| Tool | Purpose |
+| --- | --- |
+| `create_client` | Create a client profile |
+| `list_clients` | Search and filter clients |
+| `get_client_details` | Retrieve the client, related records and activity |
+| `create_onboarding` | Create a workflow with checklist items |
+| `add_checklist_item` | Add a checklist item to a workflow |
+| `update_checklist_item` | Change a checklist item's status |
+| `create_task` | Create a client task with an optional assignee |
+| `update_task` | Change task status |
+| `get_onboarding_status` | Retrieve progress, completed tasks and outstanding items |
+| `list_documents` | List document metadata for a client |
+| `update_document_status` | Update document verification status |
+| `get_dashboard_summary` | Retrieve organization-level metrics |
+
+Assignment IDs refer to organization membership IDs. Dates accept ISO timestamps or `YYYY-MM-DD`. Tool input schemas are available through MCP discovery.
 
 ## Connect Claude
 
-1. Deploy the API over HTTPS as described below.
-2. Sign in to ClientFlow and open Settings. Create an MCP access token and copy it immediately. Tokens are shown once and can be revoked in Settings.
-3. In Claude Desktop or Claude web, open Settings → Connectors → Add custom connector. Enter the public URL, for example `https://clientflow-api.onrender.com/api/mcp`.
-4. Select API key authentication and send it as `Authorization: Bearer`. Paste the token without the Bearer prefix. Enable the connector in the conversation. Claude's cloud must be able to reach the HTTPS endpoint.
+### Claude web or remote connector
 
-Claude's connector UI varies by plan and organization policy. See the [official connection guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). The token grants read and write access to its issuing organization. Use a dedicated demo account and revoke the token when finished.
+1. Sign in to ClientFlow and open **Settings → Create token**.
+2. Give the token a name, save it and copy the value. It is displayed only once.
+3. In Claude, open **Settings → Connectors → Add custom connector**.
+4. Enter `https://clientflow-tdkr.onrender.com/api/mcp` as the server URL.
+5. Choose **API key** and **Authorization: Bearer**. Paste the token alone.
+6. Add the connector, enable it in a chat and ask Claude to list clients.
 
-For a compatible HTTP MCP client that accepts a JSON configuration, use the following template. Keep the real token outside version control.
+Menu labels can vary by account. See the [official Claude connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+
+### Local Claude Code
+
+Run ClientFlow locally and create a token in the local workspace. A compatible local MCP client can use this `.mcp.json` configuration.
 
 ```json
 {
   "mcpServers": {
     "clientflow": {
       "type": "http",
-      "url": "https://YOUR-API-HOST/api/mcp",
+      "url": "http://localhost:3000/api/mcp",
       "headers": {
         "Authorization": "Bearer YOUR_CLIENTFLOW_TOKEN"
       }
@@ -51,30 +194,113 @@ For a compatible HTTP MCP client that accepts a JSON configuration, use the foll
 }
 ```
 
-Local HTTP testing can use `http://localhost:3000/api/mcp` with a local MCP client. Claude's remote connector cannot reach localhost.
+Keep the real configuration out of Git. Claude Code can connect to the local server; Claude's cloud-hosted remote connector requires a reachable public endpoint.
 
-## Demo
+## Local development
 
-Ask Claude to create ABC Technologies in the technology sector and create a workflow called New Business Onboarding, due January 10, 2027, with Company registration certificate, PAN card, GST registration certificate, Bank statements and Financial statements as checklist items. Supply a contact email and phone if requested. Claude can call `create_client` and `create_onboarding` with all five titles. Open Clients, select ABC Technologies, and change a checklist status. Ask Claude to retrieve the onboarding status to verify the saved change. The dashboard refreshes every 15 seconds while visible.
+### Prerequisites
 
-## MCP tools
+- Node.js 22 or newer and npm
+- PostgreSQL, or Docker Compose for the included local database
 
-The server exposes `create_client`, `list_clients`, `get_client_details`, `create_onboarding`, `add_checklist_item`, `update_checklist_item`, `create_task`, `update_task`, `get_onboarding_status`, `list_documents`, `update_document_status` and `get_dashboard_summary`. Tool schemas are discoverable through MCP. Assignment IDs refer to organization membership IDs. Dates accept ISO timestamps or YYYY-MM-DD.
+### Setup
+
+```bash
+npm ci
+```
+
+Copy `.env.example` to `.env`. On PowerShell
+
+```powershell
+Copy-Item .env.example .env
+```
+
+For the included PostgreSQL container
+
+```bash
+docker compose up -d
+npm run db:generate
+npm run db:migrate
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) and register an organization. If using an existing PostgreSQL instance, set `DATABASE_URL` in `.env` before running migrations and skip Docker Compose.
+
+### Optional demo workspace
+
+Set `DEMO_EMAIL` and `DEMO_PASSWORD` in `.env`, then run
+
+```bash
+npm run seed:demo
+```
+
+The seed script creates a separate organization with sample records and refuses to overwrite an existing account. To display a demo login card, also set `PUBLIC_DEMO_ENABLED=true`, `PUBLIC_DEMO_EMAIL` and `PUBLIC_DEMO_PASSWORD` to the dedicated demo account's values.
+
+These values become public when the card is enabled. Never use a real customer account for the demo.
 
 ## Deployment
 
-1. Provision managed PostgreSQL and a private S3 bucket. Enable block public access and encryption. Give the API service credentials limited to the bucket's objects. Configure `S3_BUCKET`, `S3_REGION` and AWS credentials or an IAM role. Use TLS for the database connection.
-2. Deploy the repository to Render using `render.yaml` or a Node web service. Set `DATABASE_URL`, the storage variables and `APP_URL` to the final Vercel frontend origin. Build with `npm ci && npm run build` and start with `npm run start -- -p $PORT`. Run `npm run db:migrate` once against the production database before serving traffic. The API and MCP endpoint are hosted by this service.
-3. Import the repository into Vercel as a Next.js project. Set `DATABASE_URL` to the same database, `APP_URL` to the Vercel production origin and `BACKEND_URL` to the Render service origin without a trailing slash. Set these before building. The frontend proxies `/api/*` to Render and reads server-rendered workspace data from the shared database. Use stable production domains and HTTPS.
-4. Register a dedicated test account on the live frontend. Provide reviewers its credentials privately and share the public frontend and Render `/api/mcp` URLs. Create a token for Claude in Settings.
-5. Verify registration, a private upload and download, MCP discovery and the demo flow on the deployed URLs. No hosted deployment is created by the repository alone.
+The live demo currently runs the full Next.js app on Render with managed PostgreSQL. A Vercel frontend can be added using the same database and Render API.
 
-For a single-host deployment, deploy the full Next.js app to Render with the same variables, set `APP_URL` to its origin and leave `BACKEND_URL` empty.
+### Render
 
-## Verification
+1. Create a managed PostgreSQL database and a Node **Web Service** from this repository.
+2. Set the build command to `npm ci && npm run build`.
+3. Set the start command to `npm run db:migrate && npm run start -- -p $PORT` so migrations run before startup.
+4. Set `DATABASE_URL` to the internal database URL, `NODE_VERSION` to `22` and `APP_URL` to the service's HTTPS origin.
+5. Configure private S3 storage with `S3_BUCKET`, `S3_REGION` and restricted AWS credentials or an IAM role. Production uploads require this configuration.
+6. Deploy, then verify the login page and authenticated MCP discovery.
 
-`npm run typecheck` and `npm run build` check types and the production build. To run the integration suite, start the app against a migrated **test** PostgreSQL database and run `npm test`. Set `TEST_URL` to the app origin if it differs from http://localhost:3100. The suite creates test organizations and records, initializes the official MCP client, exercises all 12 tools, checks tenant isolation and verifies a workspace edit through MCP. Test data remains in the test database.
+For a public evaluator workspace, create a separate sample account and set `PUBLIC_DEMO_ENABLED`, `PUBLIC_DEMO_EMAIL` and `PUBLIC_DEMO_PASSWORD` on the server. The login card exposes those credentials to visitors.
 
-## Security notes
+### Optional Vercel frontend
 
-Passwords use bcrypt with a cost of 12. Session and MCP tokens are random and stored as SHA-256 hashes. Sessions use HTTP-only, SameSite cookies and secure cookies in production. Mutating web endpoints check browser origins. PostgreSQL-backed rate limits protect authentication, workspace writes and MCP requests. Each operation scopes records to the authenticated organization. Uploads are limited to 10 MB and a file extension and signature allowlist. Files are served as attachments after authorization. Document uploads should be malware scanned before handling sensitive production data. The MVP uses fixed bearer tokens for MCP. For a broader multi-user rollout, add OAuth with short-lived scoped access tokens, account recovery, operational monitoring, retention policies and a rate-limit cleanup job.
+Import the repository as a Next.js project. Set `DATABASE_URL` to the same database using a connection reachable from Vercel, `APP_URL` to the frontend's HTTPS origin and `BACKEND_URL` to the Render service origin. Set these before building. The frontend proxies `/api/*` to Render and reads workspace data from PostgreSQL.
+
+Keep database URLs and storage credentials in the hosting provider's environment settings. Never commit `.env` or token-bearing `.mcp.json` files.
+
+## Testing
+
+```bash
+npm run typecheck
+npm run build
+```
+
+The integration suite requires a running app and a migrated **test** PostgreSQL database. By default it targets `http://localhost:3100`.
+
+```powershell
+$env:TEST_URL = "http://localhost:3100"
+npm test
+```
+
+The suite exercises MCP initialization, discovery and all 12 tools, organization isolation, document upload and download, assignments and workspace edits. It creates test records in the target database. Use a test database because production file storage requires S3.
+
+The live deployment has also been checked for demo sign-in, database-backed workspace data, MCP discovery and `list_clients`. A temporary verification token was revoked after testing.
+
+## Security and limitations
+
+- Passwords use bcrypt. Sessions use HTTP-only, SameSite cookies with the Secure flag in production.
+- Session and MCP tokens are random and stored as hashes. Tokens grant access to the issuing organization and can be revoked in Settings.
+- Service operations scope records to the authenticated organization. Mutations record activity.
+- PostgreSQL-backed rate limits protect authentication and API operations.
+- Documents are served through an authorized download route. Uploads have a 10 MB limit and an extension/signature allowlist.
+- The public demo account is shared. Use sample data only and disable demo access after review.
+- This MVP uses fixed bearer tokens. A wider rollout should add OAuth with short-lived scoped tokens, malware scanning, account recovery, monitoring, retention policies and rate-limit cleanup.
+- Production S3 upload/download should be verified in the target environment before handling sensitive documents.
+
+## Project structure
+
+```text
+app/                  Next.js pages and API routes
+  api/mcp/            Authenticated Streamable HTTP endpoint
+  api/auth/           Registration, login and logout
+  api/files/          Private upload and download
+  workspace/          Protected workspace pages
+components/           Workspace UI, forms and dialogs
+lib/                  Authentication, services, MCP tools and storage
+prisma/               Relational schema and SQL migrations
+scripts/              Optional demo seed
+tests/                End-to-end integration suite
+render.yaml           Render service configuration
+compose.yaml          Local PostgreSQL container
+```
