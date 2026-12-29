@@ -1,0 +1,11 @@
+import { z } from "zod";
+export const workflowStatuses = ["NOT_STARTED","IN_PROGRESS","WAITING_FOR_DOCUMENTS","UNDER_REVIEW","COMPLETED"] as const;
+export const taskStatuses = ["PENDING","IN_PROGRESS","COMPLETED"] as const;
+export const documentStatuses = ["REQUESTED","UPLOADED","UNDER_REVIEW","APPROVED","REJECTED"] as const;
+const label = z.string().trim().min(1).max(200);
+export const id = z.string().min(1).max(100);
+export const date = z.string().datetime({offset:true}).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).refine(v=>!Number.isNaN(Date.parse(v)),"Invalid date");
+export const clientInput = z.object({client_name:label, company_name:label, email:z.string().email().max(254), phone:z.string().max(40).default(""), business_type:label, assigned_to:id.optional()});
+export const workflowInput = z.object({client_id:id, workflow_title:label, description:z.string().max(4000).default(""), deadline:date, start_date:date.optional(), status:z.enum(workflowStatuses).optional(), assigned_to:id.optional(), checklist_items:z.array(label).max(100).default([])});
+export const taskInput = z.object({client_id:id,title:label,description:z.string().max(4000).default(""),due_date:date,assigned_to:id.optional()});
+export const itemInput = z.object({workflow_id:id,title:label,description:z.string().max(4000).default(""),due_date:date.optional()});

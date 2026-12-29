@@ -1,0 +1,8 @@
+@media (max-width: 760px) {
+  .auth-page { grid-template-rows: auto 1fr; }
+  .auth-story { min-height: 0; padding: 16px 20px; }
+  .auth-story .brand { padding: 0; font-size: 21px; }
+  .auth-story .brand-mark { width: 32px; height: 32px; }
+  .auth-form-wrap { align-items: start; padding-top: 42px; }
+}
+.settings-panel + .settings-panel { margin-top: 16px; }

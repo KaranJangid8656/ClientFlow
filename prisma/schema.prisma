@@ -1,0 +1,176 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+}
+enum WorkflowStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  WAITING_FOR_DOCUMENTS
+  UNDER_REVIEW
+  COMPLETED
+}
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+enum DocumentStatus {
+  REQUESTED
+  UPLOADED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+}
+model User {
+  id String @id @default(cuid())
+  email String @unique
+  name String
+  passwordHash String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  memberships OrganizationMember[]
+  sessions Session[]
+  tokens ApiToken[]
+}
+model Organization {
+  id String @id @default(cuid())
+  name String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  members OrganizationMember[]
+  clients Client[]
+  logs ActivityLog[]
+  tokens ApiToken[]
+}
+model OrganizationMember {
+  id String @id @default(cuid())
+  organizationId String
+  userId String
+  role String @default("MEMBER")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clients Client[]
+  workflows OnboardingWorkflow[]
+  tasks Task[]
+  @@unique([organizationId, userId])
+}
+model Session {
+  id String @id @default(cuid())
+  tokenHash String @unique
+  userId String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+model ApiToken {
+  id String @id @default(cuid())
+  name String
+  tokenHash String @unique
+  userId String
+  organizationId String
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@index([organizationId])
+}
+model Client {
+  id String @id @default(cuid())
+  organizationId String
+  clientName String
+  companyName String
+  email String
+  phone String
+  businessType String
+  status WorkflowStatus @default(NOT_STARTED)
+  managerId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  manager OrganizationMember? @relation(fields: [managerId], references: [id], onDelete: SetNull)
+  workflows OnboardingWorkflow[]
+  documents Document[]
+  tasks Task[]
+  @@index([organizationId, status])
+  @@index([organizationId, companyName])
+}
+model OnboardingWorkflow {
+  id String @id @default(cuid())
+  clientId String
+  title String
+  description String
+  startDate DateTime @default(now())
+  deadline DateTime
+  status WorkflowStatus @default(NOT_STARTED)
+  assigneeId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  assignee OrganizationMember? @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  checklist ChecklistItem[]
+  @@index([clientId])
+}
+model ChecklistItem {
+  id String @id @default(cuid())
+  workflowId String
+  title String
+  description String @default("")
+  dueDate DateTime?
+  status TaskStatus @default(PENDING)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workflow OnboardingWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  documents Document[]
+  @@index([workflowId])
+}
+model Document {
+  id String @id @default(cuid())
+  clientId String
+  checklistItemId String?
+  name String
+  storageKey String?
+  mimeType String?
+  size Int?
+  status DocumentStatus @default(REQUESTED)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  checklistItem ChecklistItem? @relation(fields: [checklistItemId], references: [id], onDelete: SetNull)
+  @@index([clientId, status])
+}
+model Task {
+  id String @id @default(cuid())
+  clientId String
+  title String
+  description String
+  dueDate DateTime
+  status TaskStatus @default(PENDING)
+  assigneeId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  assignee OrganizationMember? @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  @@index([clientId, status, dueDate])
+}
+model ActivityLog {
+  id String @id @default(cuid())
+  organizationId String
+  actorId String
+  action String
+  entityId String
+  createdAt DateTime @default(now())
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@index([organizationId, createdAt])
+}
+model RateLimit {
+  key String @id
+  bucket Int
+  count Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([bucket])
+}
