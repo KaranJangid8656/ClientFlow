@@ -6,9 +6,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight, Layers3, ShieldCheck, FolderCheck, Activity } from "lucide-react";
 const schema=z.object({email:z.string().email(),password:z.string().min(12,"Use at least 12 characters"),name:z.string().optional(),organization:z.string().optional()});
 type Values=z.infer<typeof schema>;
-export function AuthForm() {
+export function AuthForm({demo}:{demo?:{email:string;password:string}}) {
   const [register,setRegister]=useState(false),[error,setError]=useState("");
-  const {register:field,handleSubmit,formState:{errors,isSubmitting}}=useForm<Values>({resolver:zodResolver(schema)});
+  const {register:field,handleSubmit,setValue,formState:{errors,isSubmitting}}=useForm<Values>({resolver:zodResolver(schema)});
   async function submit(v:Values) {
     setError("");
     try {
@@ -27,6 +27,17 @@ export function AuthForm() {
     <section className="auth-form-wrap"><form className="auth-form" onSubmit={handleSubmit(submit)}>
       <div className="eyebrow">WORKSPACE ACCESS</div><h2>{register?"Create your workspace":"Welcome back"}</h2>
       <p>{register?"Set up your organization to start onboarding clients.":"Sign in to access your ClientFlow workspace."}</p>
+      {!register&&demo&&<section className="demo-access" aria-label="Evaluator demo access">
+        <strong>Evaluator demo access</strong>
+        <span>Email <code>{demo.email}</code></span>
+        <span>Password <code>{demo.password}</code></span>
+        <button type="button" className="button secondary" disabled={isSubmitting} onClick={()=>{
+          setValue("email",demo.email);
+          setValue("password",demo.password);
+          void handleSubmit(submit)();
+        }}>Sign in to demo <ArrowRight size={15}/></button>
+        <small>Shared workspace. Please use sample data only.</small>
+      </section>}
       {register&&<><label>Full name<input {...field("name",{required:register})} placeholder="Your name" required/></label><label>Organization<input {...field("organization",{required:register})} placeholder="Firm name" required/></label></>}
       <label>Email address<input type="email" {...field("email")} placeholder="you@company.com"/></label>
       <label>Password<input type="password" autoComplete={register?"new-password":"current-password"} {...field("password")} placeholder="At least 12 characters"/></label>

@@ -20,6 +20,12 @@ The database migration is in `prisma/migrations`. Keep secrets in environment va
 
 For an optional, clearly labeled demo workspace, set `DEMO_EMAIL` and `DEMO_PASSWORD` in `.env` and run `npm run seed:demo`. The script creates a separate organization with sample records and refuses to overwrite an existing account. Use a unique password and remove the seed credentials from the environment after use.
 
+## Evaluator access
+
+To show credentials on the login page, create a dedicated demo workspace with the seed script, then set `PUBLIC_DEMO_ENABLED=true`, `PUBLIC_DEMO_EMAIL` and `PUBLIC_DEMO_PASSWORD` to that demo account's credentials on the frontend server. The login page displays the credentials and a **Sign in to demo** button. These values are intentionally public to every visitor.
+
+Use a separate organization containing sample data only. Anyone with access to the login page can edit that workspace and create MCP tokens. Never configure a real customer account here. Disable the flag and rotate the demo password when the review ends. The default is disabled.
+
 ## Connect Claude
 
 1. Deploy the API over HTTPS as described below.
